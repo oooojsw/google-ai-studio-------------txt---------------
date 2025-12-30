@@ -1,0 +1,86 @@
+// ==UserScript==
+// @name         AI Studio -> Drive 全自动同步 (V23.0 极简回归版)
+// @namespace    http://tampermonkey.net/
+// @version      23.0
+// @description  点击下载后 10 秒自动关闭，让你快速回到原页面。
+// @author       AutoBot
+// @match        https://aistudio.google.com/*
+// @match        https://drive.google.com/drive/search*
+// @grant        none
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    const IS_AI_STUDIO = window.location.hostname.includes('aistudio');
+    const IS_DRIVE = window.location.hostname.includes('drive');
+
+    if (IS_AI_STUDIO) {
+        setInterval(() => {
+            if (document.querySelector('textarea') && !document.getElementById('drive-sync-button')) {
+                const btn = document.createElement('button');
+                btn.id = 'drive-sync-button';
+                btn.textContent = "⚡ 自动同步到桌面";
+                Object.assign(btn.style, { position: 'fixed', bottom: '20px', right: '20px', zIndex: '99999', padding: '10px 15px', backgroundColor: '#34a853', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontSize: '14px', boxShadow: '2px 2px 5px rgba(0,0,0,0.2)' });
+                btn.onclick = () => {
+                    const title = document.querySelector('h1')?.textContent.trim();
+                    if (title) window.open(`https://drive.google.com/drive/search?q=${encodeURIComponent('"' + title + '"')}`, '_blank');
+                };
+                document.body.appendChild(btn);
+            }
+        }, 1000);
+    }
+
+    if (IS_DRIVE) {
+        const statusBox = document.createElement('div');
+        Object.assign(statusBox.style, { position: 'fixed', bottom: '10px', left: '10px', zIndex: '999999', padding: '12px', backgroundColor: 'rgba(0,0,0,0.9)', color: '#0f0', borderRadius: '8px', fontSize: '14px', border: '2px solid #0f0' });
+        statusBox.innerHTML = '<div id="sm">>>> 正在同步...</div>';
+        document.body.appendChild(statusBox);
+
+        async function work() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const targetName = decodeURIComponent(urlParams.get('q') || "").replace(/"/g, '').trim();
+
+            let targetEl = null;
+            for (let i = 0; i < 30; i++) {
+                const nodes = document.querySelectorAll('.DNoYtb');
+                for (let n of nodes) { if (n.textContent.includes(targetName)) { targetEl = n.closest('.NYP1ee') || n; break; } }
+                if (targetEl) break;
+                await new Promise(r => setTimeout(r, 500));
+            }
+
+            if (targetEl) {
+                // 选中文件
+                const win = document.defaultView || window;
+                const opts = { bubbles: true, cancelable: true, view: win };
+                targetEl.dispatchEvent(new MouseEvent('mousedown', opts));
+                targetEl.dispatchEvent(new MouseEvent('mouseup', opts));
+                targetEl.click();
+
+                await new Promise(r => setTimeout(r, 1200));
+
+                // 寻找并点击下载
+                const btns = document.querySelectorAll('.h-sb-Ic[aria-label="下载"], .h-sb-Ic[data-tooltip="下载"], [aria-label="下载"]');
+                for (let btn of btns) {
+                    if (btn.offsetHeight > 0) {
+                        btn.dispatchEvent(new MouseEvent('mousedown', opts));
+                        btn.dispatchEvent(new MouseEvent('mouseup', opts));
+                        btn.click();
+
+                        // 核心修改：下载后直接开始 10 秒倒计时
+                        let left = 10;
+                        const timer = setInterval(() => {
+                            statusBox.textContent = `>>> ✅ 下载已开始！${left--} 秒后自动回到原页面...`;
+                            if (left < 0) {
+                                clearInterval(timer);
+                                window.close(); // 关闭当前页，浏览器会自动切回 AI Studio
+                            }
+                        }, 1000);
+                        return;
+                    }
+                }
+            }
+        }
+        setTimeout(work, 2500);
+    }
+})();
